@@ -3,18 +3,10 @@
 import React, { useState } from 'react';
 import { AlertCircle, CheckCircle, FileSpreadsheet, Upload, X } from 'lucide-react';
 import { CohortExcelError, parseCohortExcel, type CohortImportRow } from '@/lib/cohort-parser';
-import { getIdToken } from '@/lib/firebase';
+import { requestCohortImport, type CohortImportResponse } from '@/lib/cohort-import-client';
 
 type Step = 'idle' | 'reading' | 'preview' | 'saving' | 'done' | 'error';
-type Preview = {
-  total: number;
-  nuevos: number;
-  actualizados: number;
-  duplicados: number;
-  errores: { fila: number; motivo: string }[];
-  duplicateGroups: { key: string; exists: boolean; rows: CohortImportRow[] }[];
-};
-type PreviewResponse = Omit<Preview, 'errores'> & { error?: string };
+type Preview = Omit<CohortImportResponse, 'error'>;
 
 export default function CohortUploadModal({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState<Step>('idle');
@@ -23,19 +15,6 @@ export default function CohortUploadModal({ onClose }: { onClose: () => void }) 
   const [fileName, setFileName] = useState('');
   const [replaceDuplicates, setReplaceDuplicates] = useState(true);
   const [error, setError] = useState('');
-
-  const postRows = async (mode: 'preview' | 'commit', rowsToSend: CohortImportRow[]) => {
-    const token = await getIdToken();
-    if (!token) throw new Error('No hay una sesión administrativa activa.');
-    const response = await fetch('/api/admin/import-cohorts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ rows: rowsToSend, sourceFile: fileName, mode, replaceDuplicates }),
-    });
-    const result = await response.json() as PreviewResponse;
-    if (!response.ok) throw new Error(result.error ?? `Error del servidor (${response.status}).`);
-    return result;
-  };
 
   const handleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -48,7 +27,12 @@ export default function CohortUploadModal({ onClose }: { onClose: () => void }) 
       const parsed = parseCohortExcel(await file.arrayBuffer());
       if (!parsed.filasValidas.length) throw new Error('No hay filas válidas para importar. Revisa las cabeceras y errores del Excel.');
       setRows(parsed.filasValidas);
-      const serverPreview = await postRows('preview', parsed.filasValidas);
+      const serverPreview = await requestCohortImport({
+        rows: parsed.filasValidas,
+        sourceFile: file.name,
+        mode: 'preview',
+        replaceDuplicates,
+      });
       setPreview({ ...serverPreview, errores: parsed.errores });
       setStep('preview');
     } catch (cause) {
@@ -61,7 +45,7 @@ export default function CohortUploadModal({ onClose }: { onClose: () => void }) 
     setStep('saving');
     setError('');
     try {
-      await postRows('commit', rows);
+      await requestCohortImport({ rows, sourceFile: fileName, mode: 'commit', replaceDuplicates });
       setStep('done');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No se pudo guardar la importación.');

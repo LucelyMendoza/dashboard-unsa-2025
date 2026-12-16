@@ -3,46 +3,41 @@
 import React, { useMemo, useState } from 'react';
 import type { CohortRecord } from '@/types/dashboard';
 import { fmt, pct } from '@/lib/data-utils';
+import { filterCohorts, groupCohortsByPromotion, summarizeCohorts } from '@/lib/cohort-analytics';
+import { normalizeCohortLabel } from '@/lib/cohort-utils';
+import CohortTrendChart from '@/components/CohortTrendChart';
 
-function normalize(value: string) {
-  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLocaleUpperCase('es');
-}
-
-export default function CohortDashboard({
-  records,
-  facultyScope,
-  schoolScope,
-}: {
+interface Props {
   records: CohortRecord[];
   facultyScope?: string;
   schoolScope?: string;
-}) {
+}
+
+export default function CohortDashboard({ records, facultyScope, schoolScope }: Props) {
   const [faculty, setFaculty] = useState(facultyScope ?? 'ALL');
   const [school, setSchool] = useState(schoolScope ?? 'ALL');
   const [promotion, setPromotion] = useState('ALL');
 
   const faculties = useMemo(() => [...new Set(records.map((row) => row.facultad))].sort(), [records]);
   const schools = useMemo(() => [...new Set(records
-    .filter((row) => faculty === 'ALL' || normalize(row.facultad) === normalize(faculty))
+    .filter((row) => faculty === 'ALL' || normalizeCohortLabel(row.facultad) === normalizeCohortLabel(faculty))
     .map((row) => row.escuela))].sort(), [records, faculty]);
   const promotions = useMemo(() => [...new Set(records.map((row) => row.promocion))].sort((a, b) => b - a), [records]);
-  const filtered = useMemo(() => records.filter((row) =>
-    (faculty === 'ALL' || normalize(row.facultad) === normalize(faculty)) &&
-    (school === 'ALL' || normalize(row.escuela) === normalize(school)) &&
-    (promotion === 'ALL' || row.promocion === Number(promotion))
-  ).sort((a, b) => a.escuela.localeCompare(b.escuela, 'es') || a.promocion - b.promocion), [records, faculty, school, promotion]);
-
-  const totals = filtered.reduce((acc, row) => ({ ingresantes: acc.ingresantes + row.ingresantes, egresados: acc.egresados + row.egresados }), { ingresantes: 0, egresados: 0 });
-  const overallRate = totals.ingresantes ? (totals.egresados / totals.ingresantes) * 100 : 0;
+  const filtered = useMemo(
+    () => filterCohorts(records, { facultad: faculty, escuela: school, promocion: promotion }),
+    [records, faculty, school, promotion],
+  );
+  const summary = useMemo(() => summarizeCohorts(filtered), [filtered]);
+  const chartPoints = useMemo(() => groupCohortsByPromotion(filtered), [filtered]);
 
   const selectClass = 'min-h-10 rounded-lg border border-[var(--linea)] bg-white px-3 text-xs text-[var(--ink)]';
   const lockedFaculty = Boolean(facultyScope);
   const lockedSchool = Boolean(schoolScope);
   const facultySelection = lockedFaculty
-    ? faculties.find((item) => normalize(item) === normalize(facultyScope!)) ?? faculty
+    ? faculties.find((item) => normalizeCohortLabel(item) === normalizeCohortLabel(facultyScope!)) ?? faculty
     : faculty;
   const schoolSelection = lockedSchool
-    ? schools.find((item) => normalize(item) === normalize(schoolScope!)) ?? school
+    ? schools.find((item) => normalizeCohortLabel(item) === normalizeCohortLabel(schoolScope!)) ?? school
     : school;
 
   if (!records.length) {
@@ -57,7 +52,7 @@ export default function CohortDashboard({
   return (
     <section className="space-y-4">
       <header>
-        <p className="section-eyebrow">Egreso</p>
+        <p className="section-eyebrow">Egreso oportuno</p>
         <h2 className="mt-1 text-xl font-bold tracking-tight text-[var(--ink)] sm:text-2xl">Cohortes de egreso</h2>
         <p className="mt-1 text-sm text-[var(--texto-sec)]">Estudiantes que terminaron la carrera dentro de los años establecidos por el plan de estudios.</p>
       </header>
@@ -82,11 +77,21 @@ export default function CohortDashboard({
 
       <div className="grid gap-3 sm:grid-cols-3">
         {[
-          { label: 'Promociones y escuelas', value: fmt(filtered.length) },
-          { label: 'Ingresantes considerados', value: fmt(totals.ingresantes) },
-          { label: 'Egreso oportuno agregado', value: pct(overallRate) },
+          { label: 'Cohortes incluidas', value: fmt(summary.cantidad) },
+          { label: 'Ingresantes considerados', value: fmt(summary.ingresantes) },
+          { label: 'Egreso oportuno agregado', value: pct(summary.indicador) },
         ].map((item) => <article key={item.label} className="dashboard-panel p-4"><p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--texto-sec)]">{item.label}</p><p className="mt-2 text-2xl font-bold tabular-nums text-[var(--ink)]">{item.value}</p></article>)}
       </div>
+
+      {filtered.length > 0 && (
+        <article className="dashboard-panel chart-panel p-4 sm:p-6">
+          <div className="mb-3">
+            <h3 className="text-sm font-bold text-[var(--ink)] sm:text-base">Ingresantes y egresados por promoción</h3>
+            <p className="mt-1 text-xs text-[var(--texto-sec)]">Las barras comparan cantidades; la línea muestra el porcentaje de egreso oportuno.</p>
+          </div>
+          <CohortTrendChart points={chartPoints} />
+        </article>
+      )}
 
       <div className="dashboard-panel overflow-hidden">
         <div className="overflow-x-auto">
@@ -96,7 +101,7 @@ export default function CohortDashboard({
             </thead>
             <tbody>
               {filtered.map((row) => (
-                <tr key={`${normalize(row.escuela)}-${row.promocion}`} className="border-t border-[var(--linea)] hover:bg-slate-50/70">
+                <tr key={`${normalizeCohortLabel(row.escuela)}-${row.promocion}`} className="border-t border-[var(--linea)] hover:bg-slate-50/70">
                   <td className="max-w-56 px-3 py-3 text-[var(--texto-sec)]">{row.facultad}</td>
                   <td className="px-3 py-3 font-medium text-[var(--ink)]">{row.escuela}</td>
                   <td className="px-3 py-3 tabular-nums">{row.promocion}</td>
