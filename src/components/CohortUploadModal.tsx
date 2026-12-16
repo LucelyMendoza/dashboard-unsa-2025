@@ -14,6 +14,7 @@ type Preview = {
   errores: { fila: number; motivo: string }[];
   duplicateGroups: { key: string; exists: boolean; rows: CohortImportRow[] }[];
 };
+type PreviewResponse = Omit<Preview, 'errores'> & { error?: string };
 
 export default function CohortUploadModal({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState<Step>('idle');
@@ -31,9 +32,9 @@ export default function CohortUploadModal({ onClose }: { onClose: () => void }) 
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ rows: rowsToSend, sourceFile: fileName, mode, replaceDuplicates }),
     });
-    const result = await response.json();
+    const result = await response.json() as PreviewResponse;
     if (!response.ok) throw new Error(result.error ?? `Error del servidor (${response.status}).`);
-    return result as Omit<Preview, 'errores'>;
+    return result;
   };
 
   const handleFile = async (event: React.ChangeEvent<HTMLInputElement>) => {

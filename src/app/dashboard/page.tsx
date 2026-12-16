@@ -27,6 +27,14 @@ const SubjectHeatmap = dynamic(() => import('@/components/SubjectHeatmap'));
 const TeacherSearch = dynamic(() => import('@/components/TeacherSearch'));
 const CohortDashboard = dynamic(() => import('@/components/CohortDashboard'));
 
+interface DatasetDetailResponse {
+  sa?: DashboardDataset['sa'];
+  dc?: DashboardDataset['dc'];
+  an?: string[];
+  ac?: string[];
+  dn?: string[];
+}
+
 function applyProgramFilter(dataset: DashboardDataset, facultades: string[], escuelas: string[], programa: string): DashboardDataset {
   if (
     facultades.length !== 1 ||
@@ -158,7 +166,7 @@ export default function DashboardPage() {
       try {
         const response = await fetch(url, { signal: controller.signal, cache: 'force-cache' });
         if (!response.ok) throw new Error(`El archivo respondió con error ${response.status}.`);
-        const details = await response.json();
+        const details = await response.json() as DatasetDetailResponse;
         if (!active) return;
         if (detailTab === 'asignaturas') {
           setSubjectRows(details.sa ?? []);
