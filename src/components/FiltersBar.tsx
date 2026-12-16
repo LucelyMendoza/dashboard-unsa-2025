@@ -175,7 +175,7 @@ export default function FiltersBar({ dataset, filters, onChange, scope }: Props)
   };
 
   return (
-    <section className="dashboard-panel p-3.5 sm:p-4">
+    <section className="dashboard-panel p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--linea)] pb-3">
         <div>
           <h2 className="text-xs font-bold text-[var(--ink)]">Filtros de análisis</h2>

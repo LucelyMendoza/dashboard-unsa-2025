@@ -1,7 +1,18 @@
 export type UserRole = 'ADMIN' | 'VICERRECTOR' | 'DECANO' | 'AUTORIDAD' | 'DIRECTOR';
 
 /** Claves de pestaña del tablero (deben coincidir con TABS en dashboard/page.tsx). */
-export type DashboardTab = 'resumen' | 'comparativas' | 'escuelas' | 'asignaturas' | 'docentes';
+export type DashboardTab = 'resumen' | 'comparativas' | 'escuelas' | 'asignaturas' | 'docentes' | 'cohortes';
+
+export interface CohortRecord {
+  facultad: string;
+  escuela: string;
+  promocion: number;
+  ingresantes: number;
+  anioEgreso: number;
+  egresados: number;
+  indicador: number;
+  aniosEstudiados: number;
+}
 
 export interface UserSession {
   email: string;
@@ -82,4 +93,5 @@ export interface DashboardDataset {
   dc: TeacherRow[];
   sc: ScorecardRow[];
   cd: unknown[];
+  co?: CohortRecord[];
 }

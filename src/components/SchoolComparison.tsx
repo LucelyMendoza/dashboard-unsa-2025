@@ -342,9 +342,9 @@ function SchoolHeatmap({
   return (
     <div className="max-h-[70vh] overflow-auto rounded-lg border border-[var(--linea)]">
       <table className="min-w-max border-separate border-spacing-0 text-[10px]">
-        <thead className="sticky top-0 z-10 bg-[#f7f5f1]">
+        <thead className="sticky top-0 z-10 bg-[#f7f9fb]">
           <tr>
-            <th className="sticky left-0 z-20 min-w-48 border-b border-r border-[var(--linea)] bg-[#f7f5f1] px-3 py-2 text-left">Facultad · Escuela</th>
+            <th className="sticky left-0 z-20 min-w-48 border-b border-r border-[var(--linea)] bg-[#f7f9fb] px-3 py-2 text-left">Facultad · Escuela</th>
             {periods.map((period) => (
               <th key={period} className="min-w-20 border-b border-[var(--linea)] px-2 py-2 text-center">
                 {periodLabel(period, grouping)}
@@ -461,7 +461,7 @@ export default function SchoolComparison({
         </div>
       </div>
 
-      <p className="mb-3 rounded-lg bg-[#f7f5f1] px-3 py-2 text-[10px] leading-relaxed text-slate-600">
+      <p className="mb-3 rounded-lg bg-[#f7f9fb] px-3 py-2 text-[10px] leading-relaxed text-slate-600">
         {view === 'bars' && 'Ordenadas de menor a mayor tasa para identificar rápidamente las escuelas que requieren atención. Cada barra identifica facultad y escuela.'}
         {view === 'faculties' && 'Cada panel muestra la evolución por periodo de las escuelas de una facultad; colores distintos identifican cada escuela dentro del panel.'}
         {view === 'heatmap' && 'Cada celda muestra la tasa de una escuela en un periodo. Verde indica un resultado favorable y rojo uno que requiere atención; el criterio depende del indicador.'}

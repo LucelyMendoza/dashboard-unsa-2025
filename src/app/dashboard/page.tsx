@@ -1,29 +1,31 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import { DashboardDataset, UserSession } from '@/types/dashboard';
-import { signOut } from 'firebase/auth';
-import { firebaseAuth } from '@/lib/firebase';
 import { getSession, clearSession, getRoleScope } from '@/lib/session';
 import { getAllowedTabs, canViewTab } from '@/lib/roles';
 import type { DashboardTab } from '@/types/dashboard';
 import { DEFAULT_FILTERS, FilterState, buildScorecard, filterAgg, groupBy, matchesSelection } from '@/lib/data-utils';
 import { recomputeDerived } from '@/lib/recompute';
-import { STATIC_DATASET_URL } from '@/lib/generated-dataset';
-import AdminUploadModal from '@/components/AdminUploadModal';
+import { STATIC_DATASET_URL, STATIC_SUBJECTS_URL, STATIC_TEACHERS_URL } from '@/lib/generated-dataset';
 import TopBar from '@/components/TopBar';
 import FiltersBar from '@/components/FiltersBar';
 import Tabs, { TabDef } from '@/components/Tabs';
 import KpiGrid from '@/components/KpiGrid';
 import TrendChart from '@/components/TrendChart';
-import GroupedBarChart from '@/components/GroupedBarChart';
-import SchoolComparison from '@/components/SchoolComparison';
 import IndicatorCards from '@/components/IndicatorCards';
 import SchoolScorecard from '@/components/SchoolScorecard';
-import SubjectHeatmap from '@/components/SubjectHeatmap';
-import TeacherSearch from '@/components/TeacherSearch';
+import AdminUploadButton from '@/components/AdminUploadButton';
+import CohortUploadButton from '@/components/CohortUploadButton';
+
+const GroupedBarChart = dynamic(() => import('@/components/GroupedBarChart'));
+const SchoolComparison = dynamic(() => import('@/components/SchoolComparison'));
+const SubjectHeatmap = dynamic(() => import('@/components/SubjectHeatmap'));
+const TeacherSearch = dynamic(() => import('@/components/TeacherSearch'));
+const CohortDashboard = dynamic(() => import('@/components/CohortDashboard'));
 
 function applyProgramFilter(dataset: DashboardDataset, facultades: string[], escuelas: string[], programa: string): DashboardDataset {
   if (
@@ -49,6 +51,7 @@ const TABS: TabDef<DashboardTab>[] = [
   { key: 'escuelas', label: 'Escuelas' },
   { key: 'asignaturas', label: 'Asignaturas' },
   { key: 'docentes', label: 'Docentes' },
+  { key: 'cohortes', label: 'Cohortes' },
 ];
 
 export default function DashboardPage() {
@@ -56,6 +59,12 @@ export default function DashboardPage() {
   // Lazy init: lee la sesión una sola vez al montar (no requiere efecto).
   const [session] = useState<UserSession | null>(() => getSession());
   const [dataset, setDataset] = useState<DashboardDataset | null>(null);
+  const [subjectRows, setSubjectRows] = useState<DashboardDataset['sa']>([]);
+  const [teacherRows, setTeacherRows] = useState<DashboardDataset['dc']>([]);
+  const [loadedDetails, setLoadedDetails] = useState<Partial<Record<'asignaturas' | 'docentes', boolean>>>({});
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
+  const [detailRetry, setDetailRetry] = useState(0);
   const [errorMsg, setErrorMsg] = useState('');
   const [datasetRetry, setDatasetRetry] = useState(0);
   // Arranca en la primera pestaña permitida para el rol (cada rol ve sólo las suyas).
@@ -104,7 +113,9 @@ export default function DashboardPage() {
           return;
         }
         const data = (await res.json()) as DashboardDataset;
-        if (active) setDataset(data);
+        if (active) {
+          setDataset(data);
+        }
       } catch (err) {
         if (controller.signal.aborted) return;
         if (active) {
@@ -124,6 +135,56 @@ export default function DashboardPage() {
     };
   }, [datasetRetry]);
 
+  // Los archivos pesados de detalle se descargan al abrir su pestaña.
+  useEffect(() => {
+    const needsSubjectsForProgram = filters.programa !== 'ALL';
+    const detailTab = needsSubjectsForProgram && !loadedDetails.asignaturas
+      ? 'asignaturas'
+      : tab === 'docentes'
+        ? 'docentes'
+        : 'asignaturas';
+    if (
+      !dataset ||
+      (tab !== 'asignaturas' && tab !== 'docentes' && !needsSubjectsForProgram) ||
+      loadedDetails[detailTab]
+    ) return;
+    const controller = new AbortController();
+    const url = detailTab === 'asignaturas' ? STATIC_SUBJECTS_URL : STATIC_TEACHERS_URL;
+    let active = true;
+
+    const loadDetails = async () => {
+      setDetailLoading(true);
+      setDetailError('');
+      try {
+        const response = await fetch(url, { signal: controller.signal, cache: 'force-cache' });
+        if (!response.ok) throw new Error(`El archivo respondió con error ${response.status}.`);
+        const details = await response.json();
+        if (!active) return;
+        if (detailTab === 'asignaturas') {
+          setSubjectRows(details.sa ?? []);
+          setDataset((current) => current ? { ...current, an: details.an ?? [], ac: details.ac ?? [] } : current);
+        } else {
+          setTeacherRows(details.dc ?? []);
+          setDataset((current) => current
+            ? { ...current, an: details.an ?? current.an, ac: details.ac ?? current.ac, dn: details.dn ?? [] }
+            : current);
+        }
+        setLoadedDetails((current) => ({ ...current, [detailTab]: true }));
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        if (active) setDetailError(err instanceof Error ? err.message : 'No se pudieron cargar los datos detallados.');
+      } finally {
+        if (active) setDetailLoading(false);
+      }
+    };
+
+    void loadDetails();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [dataset, tab, loadedDetails, detailRetry, filters.programa]);
+
   const handleLogout = async () => {
     // 1. Borra la sesión local (localStorage).
     clearSession();
@@ -131,6 +192,10 @@ export default function DashboardPage() {
     //    onAuthStateChanged del login NO recreé la sesión automáticamente
     //    y se vuelva a pedir acceso con Google.
     try {
+      const [{ signOut }, { firebaseAuth }] = await Promise.all([
+        import('firebase/auth'),
+        import('@/lib/firebase'),
+      ]);
       await signOut(firebaseAuth);
     } catch {
       // Si falla el signOut de Firebase, igualmente borramos la sesión local
@@ -149,10 +214,11 @@ export default function DashboardPage() {
   // permitida para el rol, no renderizamos su contenido.
   const currentTabAllowed = session ? canViewTab(session.role, tab) : false;
 
-  const viewDataset = useMemo(
-    () => (dataset ? applyProgramFilter(dataset, filters.facultad, filters.escuela, filters.programa) : null),
-    [dataset, filters.facultad, filters.escuela, filters.programa]
-  );
+  const viewDataset = useMemo(() => {
+    if (!dataset) return null;
+    const withDetails = { ...dataset, sa: subjectRows, dc: teacherRows };
+    return applyProgramFilter(withDetails, filters.facultad, filters.escuela, filters.programa);
+  }, [dataset, subjectRows, teacherRows, filters.facultad, filters.escuela, filters.programa]);
   const filteredAgg = useMemo(
     () =>
       viewDataset
@@ -244,7 +310,7 @@ export default function DashboardPage() {
   );
 
   return (
-    <div className="max-w-7xl mx-auto p-4 sm:p-6 pt-16 md:pt-6 space-y-5 w-full">
+    <div className="dashboard-shell mx-auto w-full max-w-[1440px] space-y-5 px-4 pb-10 pt-16 sm:px-6 md:space-y-6 md:pt-7 xl:px-8">
       <TopBar
         session={session}
         onLogout={handleLogout}
@@ -253,14 +319,10 @@ export default function DashboardPage() {
         mobileFilters={mobileFilters}
         adminAction={
           session.role === 'ADMIN' && process.env.NODE_ENV === 'development'
-            ? <AdminUploadModal />
+            ? <div className="flex items-center gap-2"><AdminUploadButton /><CohortUploadButton /></div>
             : undefined
         }
       />
-
-      <div className="hidden md:block">
-        <FiltersBar dataset={dataset} filters={filters} onChange={setFilters} scope={scope} />
-      </div>
 
       <Tabs
         tabs={visibleTabs}
@@ -271,12 +333,17 @@ export default function DashboardPage() {
         }}
       />
 
+      <div className="hidden md:block">
+        <FiltersBar dataset={dataset} filters={filters} onChange={setFilters} scope={scope} />
+      </div>
+
       {currentTabAllowed && tab === 'resumen' && (
-        <div className="view-enter space-y-5">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="view-enter space-y-5 md:space-y-6">
+          <div className="section-heading flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-base font-bold text-[var(--ink)]">Resumen académico</h2>
-              <p className="mt-1 text-xs text-slate-500">Indicadores generales de los periodos seleccionados.</p>
+              <h2 className="mt-1 text-xl font-bold tracking-tight text-[var(--ink)] sm:text-2xl">Resumen académico</h2>
+              <p className="section-eyebrow">Panel de rendimiento</p>
+              <p className="mt-1 text-sm text-[var(--texto-sec)]">Indicadores generales de los periodos seleccionados.</p>
             </div>
             {canViewTab(session.role, 'comparativas') && (
               <button
@@ -292,16 +359,16 @@ export default function DashboardPage() {
           <KpiGrid groups={groups} />
 
           <div className="grid grid-cols-1 gap-4">
-            <div className="dashboard-panel p-3 sm:p-4 w-full">
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="text-sm font-bold text-[var(--ink)]">Evolución de Tasas</h3>
-                <span className="text-[11px] text-slate-400">
+            <div className="dashboard-panel chart-panel w-full p-4 sm:p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h3 className="mt-1 text-base font-bold tracking-tight text-[var(--ink)] sm:text-lg">Evolución de Tasas</h3>
+                <span className="scope-badge text-[11px] font-semibold text-[var(--texto-sec)]">
                   {chScope}
                   {schoolScope}
                 </span>
               </div>
-              <div className="mb-3 flex flex-wrap items-center gap-2">
-                <label className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Indicador</label>
+              <div className="mb-3 flex flex-wrap items-center gap-2.5">
+                <label className="text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--texto-sec)]">Indicador</label>
                 <select
                   value={filters.indicador}
                   onChange={(e) => setFilters({ ...filters, indicador: e.target.value as typeof filters.indicador })}
@@ -316,8 +383,8 @@ export default function DashboardPage() {
               </div>
               <TrendChart groups={groups} indicador={filters.indicador} />
               {filters.indicador === 'all' && (
-                <div className="mt-4 border-t border-slate-100 pt-4">
-                  <div className="flex items-center justify-between mb-2">
+                <div className="mt-5 border-t border-[var(--linea)] pt-5">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <h4 className="text-xs font-bold text-[var(--ink)]">Desglose en barras</h4>
                     <span className="text-[11px] text-slate-400">Aprobados, desaprobados, retiro y abandono</span>
                   </div>
@@ -332,10 +399,11 @@ export default function DashboardPage() {
       )}
 
       {currentTabAllowed && tab === 'comparativas' && (
-        <div className="view-enter space-y-5">
+        <div className="view-enter space-y-5 md:space-y-6">
           <div>
-            <h2 className="text-base font-bold text-[var(--ink)]">Comparativas por facultad y escuela</h2>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="section-eyebrow">Analisis comparativo</p>
+            <h2 className="mt-1 text-xl font-bold tracking-tight text-[var(--ink)] sm:text-2xl">Comparativas por facultad y escuela</h2>
+            <p className="mt-1 text-sm text-[var(--texto-sec)]">
               Explora primero las tendencias de cada facultad y luego compara las escuelas con los filtros seleccionados.
             </p>
           </div>
@@ -358,7 +426,7 @@ export default function DashboardPage() {
       {currentTabAllowed && tab === 'asignaturas' && (
         <div className="view-enter dashboard-panel p-3 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-            <h3 className="text-sm font-bold text-[var(--ink)]">Resultados por asignatura y periodo</h3>
+            <h3 className="mt-1 text-base font-bold tracking-tight text-[var(--ink)] sm:text-lg">Resultados por asignatura y periodo</h3>
             <div className="flex items-center gap-2">
               <label className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Estado</label>
               <select
@@ -373,14 +441,42 @@ export default function DashboardPage() {
               </select>
             </div>
           </div>
-          <SubjectHeatmap dataset={viewDataset ?? dataset} filters={filters} metric={subjectMetric} />
+          {detailError ? (
+            <div className="p-6 text-center text-sm text-[var(--rojo)]">
+              <p>No se pudieron cargar las asignaturas. {detailError}</p>
+              <button type="button" className="mt-3 underline" onClick={() => setDetailRetry((attempt) => attempt + 1)}>Reintentar</button>
+            </div>
+          ) : detailLoading || !loadedDetails.asignaturas ? (
+            <p className="p-6 text-center text-xs text-slate-500">Cargando datos de asignaturas...</p>
+          ) : (
+            <SubjectHeatmap dataset={viewDataset ?? dataset} filters={filters} metric={subjectMetric} />
+          )}
         </div>
       )}
 
       {currentTabAllowed && tab === 'docentes' && (
         <div className="view-enter dashboard-panel p-3 sm:p-4">
           <h3 className="text-sm font-bold text-[var(--ink)] mb-3">Buscador de docentes</h3>
-          <TeacherSearch dataset={viewDataset ?? dataset} filters={filters} />
+          {detailError ? (
+            <div className="p-6 text-center text-sm text-[var(--rojo)]">
+              <p>No se pudieron cargar los docentes. {detailError}</p>
+              <button type="button" className="mt-3 underline" onClick={() => setDetailRetry((attempt) => attempt + 1)}>Reintentar</button>
+            </div>
+          ) : detailLoading || !loadedDetails.docentes ? (
+            <p className="p-6 text-center text-xs text-slate-500">Cargando datos de docentes...</p>
+          ) : (
+            <TeacherSearch dataset={viewDataset ?? dataset} filters={filters} />
+          )}
+        </div>
+      )}
+
+      {currentTabAllowed && tab === 'cohortes' && (
+        <div className="view-enter">
+          <CohortDashboard
+            records={dataset.co ?? []}
+            facultyScope={scope.facultad === 'ALL' ? undefined : scope.facultad}
+            schoolScope={scope.escuela === 'ALL' ? undefined : scope.escuela}
+          />
         </div>
       )}
     </div>

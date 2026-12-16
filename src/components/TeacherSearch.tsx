@@ -43,7 +43,7 @@ function TeacherCard({ teacher }: { teacher: TeacherSummary }) {
   ];
 
   return (
-    <article className="dashboard-panel teacher-card-enter overflow-hidden transition-shadow hover:shadow-md">
+    <article className="dashboard-panel dashboard-panel-interactive teacher-card-enter overflow-hidden">
       <div className="px-4 pt-4 sm:px-5 sm:pt-5">
         <div className="min-w-0">
           <h3 className="text-[15px] font-bold tracking-tight text-slate-800">{teacher.name}</h3>
@@ -57,7 +57,7 @@ function TeacherCard({ teacher }: { teacher: TeacherSummary }) {
 
       <dl className="grid grid-cols-2 gap-2 px-4 py-4 sm:grid-cols-3 sm:gap-3 sm:px-5 xl:grid-cols-6">
         {metrics.map((metric) => (
-          <div key={metric.label} className="min-w-0 rounded-lg border border-[var(--linea)] bg-[#f7f5f1] px-3 py-3 sm:px-3.5">
+          <div key={metric.label} className="min-w-0 rounded-lg border border-[var(--linea)] bg-[#f7f9fb] px-3 py-3 sm:px-3.5">
             <dt className="min-h-8 text-[10px] font-medium leading-4 text-slate-500 sm:min-h-0">
               {metric.label}
             </dt>

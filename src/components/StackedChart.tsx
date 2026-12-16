@@ -81,9 +81,9 @@ export default function GroupedBarChart({
             },
 
             tooltip: {
-              backgroundColor: '#292722',
+              backgroundColor: '#1d2939',
               titleColor: '#ffffff',
-              bodyColor: '#f5f3ef',
+              bodyColor: '#f3f6f9',
               padding: 12,
               cornerRadius: 8,
               callbacks: {

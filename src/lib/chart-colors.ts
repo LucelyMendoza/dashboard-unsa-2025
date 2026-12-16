@@ -9,14 +9,14 @@ export const INDICATOR_CHART_COLORS = {
 } as const;
 
 export const AREA_CHART_COLORS: Record<AcademicArea | 'Sin clasificar', string> = {
-  Sociales: '#672631',
+  Sociales: '#71313d',
   Ingenierías: '#2476a8',
   Biomédicas: '#16805f',
-  'Sin clasificar': '#667085',
+  'Sin clasificar': '#718096',
 };
 
 export const FACULTY_CHART_COLORS: Record<string, string> = {
-  ADMINISTRACION: '#672631',
+  ADMINISTRACION: '#71313d',
   AGRONOMIA: '#15986b',
   'ARQUITECTURA Y URBANISMO': '#347fc1',
   'CIENCIAS BIOLOGICAS': '#d94f57',

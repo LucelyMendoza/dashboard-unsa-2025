@@ -37,7 +37,7 @@ export default function SchoolScorecard({ rows }: { rows: ScorecardRow[] }) {
 
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex flex-col gap-2 border-b border-[var(--linea)] bg-[#f7f5f1] px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+      <div className="flex flex-col gap-2 border-b border-[var(--linea)] bg-[#f7f9fb] px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold text-slate-700">Riesgo según filtros seleccionados</p>
           <p className="mt-0.5 text-[10px] text-slate-500">Se calcula con la tasa de aprobados de cada escuela en los años y periodos seleccionados: a mayor aprobación, menor riesgo.</p>

@@ -114,11 +114,11 @@ export function isAdminEmail(email: string): boolean {
 }
 
 export const TAB_PERMISSIONS: Record<UserRole, DashboardTab[]> = {
-  ADMIN: ['resumen', 'comparativas', 'escuelas', 'asignaturas', 'docentes'],
-  VICERRECTOR: ['resumen', 'comparativas', 'escuelas', 'asignaturas', 'docentes'],
-  DECANO: ['resumen', 'comparativas', 'escuelas'],
-  AUTORIDAD: ['resumen', 'comparativas', 'escuelas'],
-  DIRECTOR: ['asignaturas', 'docentes'],
+  ADMIN: ['resumen', 'comparativas', 'escuelas', 'asignaturas', 'docentes', 'cohortes'],
+  VICERRECTOR: ['resumen', 'comparativas', 'escuelas', 'asignaturas', 'docentes', 'cohortes'],
+  DECANO: ['resumen', 'comparativas', 'escuelas', 'cohortes'],
+  AUTORIDAD: ['resumen', 'comparativas', 'escuelas', 'cohortes'],
+  DIRECTOR: ['asignaturas', 'docentes', 'cohortes'],
 };
 
 /** ¿Este rol puede ver la pestaña indicada? */
@@ -128,7 +128,7 @@ export function canViewTab(role: UserRole, tab: DashboardTab): boolean {
 
 /** Devuelve las pestañas permitidas para el rol, en el orden canónico del tablero. */
 export function getAllowedTabs(role: UserRole): DashboardTab[] {
-  const canonical: DashboardTab[] = ['resumen', 'comparativas', 'escuelas', 'asignaturas', 'docentes'];
+  const canonical: DashboardTab[] = ['resumen', 'comparativas', 'escuelas', 'asignaturas', 'docentes', 'cohortes'];
   const allowed = TAB_PERMISSIONS[role] ?? [];
   return canonical.filter((t) => allowed.includes(t));
 }

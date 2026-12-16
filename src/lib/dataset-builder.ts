@@ -59,6 +59,6 @@ export function buildDataset(rows: ImportRow[]): DashboardDataset {
     dc.push([idDoc, idPer, idFac, idEsc, idAsi, idPro, row.matriculados, row.aprobados, row.desaprobados, row.abandonos, row.retiros]);
   });
 
-  const base: DashboardDataset = { fe, ep, ps, fs, es, pr, an, ac, dn, ag: [], sa, dc, sc: [], cd: [] };
+  const base: DashboardDataset = { fe, ep, ps, fs, es, pr, an, ac, dn, ag: [], sa, dc, sc: [], cd: [], co: [] };
   return recomputeDerived(base);
 }

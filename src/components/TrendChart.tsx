@@ -67,9 +67,9 @@ export default function TrendChart({ groups, indicador }: Props) {
           },
           plugins: {
             tooltip: {
-              backgroundColor: '#292722',
+              backgroundColor: '#1d2939',
               titleColor: '#ffffff',
-              bodyColor: '#f5f3ef',
+              bodyColor: '#f3f6f9',
               padding: 12,
               cornerRadius: 8,
               displayColors: true,

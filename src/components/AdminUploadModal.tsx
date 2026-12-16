@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Upload, FileSpreadsheet, CheckCircle, AlertCircle, X, ChevronDown, ChevronUp } from 'lucide-react';
+import { FileSpreadsheet, CheckCircle, AlertCircle, X, ChevronDown, ChevronUp } from 'lucide-react';
 import { parseExcelFile, ExcelParseError } from '@/lib/excelParser';
 import { getImportRowKey, groupImportRows, IMPORT_API_BATCH_SIZE } from '@/lib/import-utils';
 import { getIdToken } from '@/lib/firebase';
@@ -41,8 +41,7 @@ function splitIntoBatches<T>(items: T[], size: number) {
   return batches;
 }
 
-export default function AdminUploadModal() {
-  const [isOpen, setIsOpen] = useState(false);
+export default function AdminUploadModal({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState<ModalStep>('idle');
   const [error, setError] = useState('');
   const [summary, setSummary] = useState<ImportSummary | null>(null);
@@ -243,23 +242,12 @@ export default function AdminUploadModal() {
 
   const closeModal = () => {
     resetModal();
-    setIsOpen(false);
+    onClose();
   };
 
   return (
-    <>
-      <button
-        onClick={() => setIsOpen(true)}
-        className="flex items-center gap-2 bg-[var(--accent)] hover:opacity-90 text-white font-semibold text-xs px-3.5 py-2 rounded-lg transition"
-      >
-        <Upload size={15} />
-        <span className="hidden sm:inline">Subir Excel</span>
-        <span className="sm:hidden">Excel</span>
-      </button>
-
-      {isOpen && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-2xl w-full p-6 shadow-xl max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-black/50 px-3 pb-4 pt-4 sm:px-6 sm:pb-6 sm:pt-8">
+          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-xl bg-white p-5 shadow-xl sm:max-h-[calc(100dvh-3.5rem)] sm:p-6">
             {/* Encabezado */}
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
@@ -503,7 +491,5 @@ export default function AdminUploadModal() {
             )}
           </div>
         </div>
-      )}
-    </>
   );
 }

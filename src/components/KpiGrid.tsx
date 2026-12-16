@@ -31,9 +31,13 @@ export default function KpiGrid({ groups }: Props) {
 
   return (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-      {cards.map((c) => (
-        <div key={c.l} className="dashboard-panel dashboard-panel-interactive p-3 text-center">
-          <div className="text-xl sm:text-2xl font-bold tabular-nums" style={{ color: c.color }}>
+      {cards.map((c, index) => (
+        <div
+          key={c.l}
+          className="dashboard-panel dashboard-panel-interactive kpi-card p-3.5 text-center"
+          style={{ animationDelay: `${index * 65}ms` }}
+        >
+          <div className="kpi-value text-xl sm:text-2xl font-bold tabular-nums" style={{ color: c.color }}>
             {c.v}
           </div>
           <div className="text-[11px] font-semibold text-slate-700 mt-0.5">{c.l}</div>
