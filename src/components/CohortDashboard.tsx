@@ -57,7 +57,7 @@ export default function CohortDashboard({
   return (
     <section className="space-y-4">
       <header>
-        <p className="section-eyebrow">Egreso oportuno</p>
+        <p className="section-eyebrow">Egreso</p>
         <h2 className="mt-1 text-xl font-bold tracking-tight text-[var(--ink)] sm:text-2xl">Cohortes de egreso</h2>
         <p className="mt-1 text-sm text-[var(--texto-sec)]">Estudiantes que terminaron la carrera dentro de los años establecidos por el plan de estudios.</p>
       </header>
