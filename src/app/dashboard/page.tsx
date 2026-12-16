@@ -306,7 +306,7 @@ export default function DashboardPage() {
     return <div className="p-8 text-center text-xs text-slate-500 font-medium">Cargando datos del sistema...</div>;
   }
 
-  const mobileFilters = (
+  const mobileFilters = tab === 'cohortes' ? null : (
     <div className="space-y-3">
       <FiltersBar
         dataset={dataset}
@@ -341,9 +341,11 @@ export default function DashboardPage() {
         }}
       />
 
-      <div className="hidden md:block">
-        <FiltersBar dataset={dataset} filters={filters} onChange={setFilters} scope={scope} />
-      </div>
+      {tab !== 'cohortes' && (
+        <div className="hidden md:block">
+          <FiltersBar dataset={dataset} filters={filters} onChange={setFilters} scope={scope} />
+        </div>
+      )}
 
       {currentTabAllowed && tab === 'resumen' && (
         <div className="view-enter space-y-5 md:space-y-6">
