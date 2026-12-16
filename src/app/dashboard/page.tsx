@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import { DashboardDataset, UserSession } from '@/types/dashboard';
-import { getSession, clearSession, getRoleScope } from '@/lib/session';
+import { getRoleScope } from '@/lib/session';
 import { getAllowedTabs, canViewTab } from '@/lib/roles';
 import type { DashboardTab } from '@/types/dashboard';
 import { DEFAULT_FILTERS, FilterState, buildScorecard, filterAgg, groupBy, matchesSelection } from '@/lib/data-utils';
@@ -65,7 +65,7 @@ const TABS: TabDef<DashboardTab>[] = [
 export default function DashboardPage() {
   const router = useRouter();
   // Lazy init: lee la sesión una sola vez al montar (no requiere efecto).
-  const [session] = useState<UserSession | null>(() => getSession());
+  const [session, setSession] = useState<UserSession | null>(null);
   const [dataset, setDataset] = useState<DashboardDataset | null>(null);
   const [subjectRows, setSubjectRows] = useState<DashboardDataset['sa']>([]);
   const [teacherRows, setTeacherRows] = useState<DashboardDataset['dc']>([]);
@@ -76,38 +76,80 @@ export default function DashboardPage() {
   const [errorMsg, setErrorMsg] = useState('');
   const [datasetRetry, setDatasetRetry] = useState(0);
   // Arranca en la primera pestaña permitida para el rol (cada rol ve sólo las suyas).
-  const [tab, setTab] = useState<DashboardTab>(() => {
-    const s = getSession();
-    const allowed = getAllowedTabs(s?.role ?? 'ADMIN');
-    return allowed[0] ?? 'resumen';
-  });
-  const [filters, setFilters] = useState<FilterState>(() => {
-    const s = getSession();
-    if (!s) return DEFAULT_FILTERS;
-    const scope = getRoleScope(s);
-    return {
-      ...DEFAULT_FILTERS,
-      facultad: scope.facultad === 'ALL' ? [] : [scope.facultad],
-      escuela: scope.escuela === 'ALL' ? [] : [scope.escuela],
-    };
-  });
+  const [tab, setTab] = useState<DashboardTab>('resumen');
+  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [subjectMetric, setSubjectMetric] = useState<'apr' | 'des' | 'ret' | 'abn'>('apr');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // 1. Verificar sesión (guard). Sin sesión → login. Es navegación, no setState.
   useEffect(() => {
-    if (!session) router.replace('/login');
+    let active = true;
+    window.localStorage.removeItem('unsa_user_session');
+    void fetch('/api/auth/session', { cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('No hay una sesión válida.');
+        return response.json() as Promise<{ user: UserSession }>;
+      })
+      .then(({ user }) => {
+        if (!active) return;
+        setSession(user);
+        setTab(getAllowedTabs(user.role)[0] ?? 'resumen');
+        const roleScope = getRoleScope(user);
+        setFilters({
+          ...DEFAULT_FILTERS,
+          facultad: roleScope.facultad === 'ALL' ? [] : [roleScope.facultad],
+          escuela: roleScope.escuela === 'ALL' ? [] : [roleScope.escuela],
+        });
+      })
+      .catch(() => { if (active) router.replace('/login'); });
+    return () => { active = false; };
+  }, [router]);
+
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    const renewSession = async () => {
+      try {
+        const { firebaseAuth } = await import('@/lib/firebase');
+        const firebaseUser = firebaseAuth.currentUser;
+        if (!firebaseUser) throw new Error('La cuenta de Firebase ya no está autenticada.');
+        const token = await firebaseUser.getIdToken(true);
+        const response = await fetch('/api/auth/session', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token },
+          cache: 'no-store',
+        });
+        if (!response.ok) throw new Error('La sesión ya no está autorizada.');
+      } catch {
+        if (!active) return;
+        setSession(null);
+        setDataset(null);
+        setSubjectRows([]);
+        setTeacherRows([]);
+        try {
+          const [{ firebaseAuth }, { signOut }] = await Promise.all([
+            import('@/lib/firebase'),
+            import('firebase/auth'),
+          ]);
+          await signOut(firebaseAuth);
+        } catch { /* The server session expires on its own. */ }
+        router.replace('/login');
+      }
+    };
+    const timer = window.setInterval(() => { void renewSession(); }, 10 * 60 * 1000);
+    return () => { active = false; window.clearInterval(timer); };
   }, [session, router]);
 
   // El dataset precomputado se sirve como archivo estático desde Cloudflare.
   useEffect(() => {
+    if (!session) return;
     const controller = new AbortController();
     let active = true;
 
     const loadDataset = async () => {
       setErrorMsg('');
       try {
-        const res = await fetch(STATIC_DATASET_URL, { signal: controller.signal, cache: 'force-cache' });
+        const res = await fetch(STATIC_DATASET_URL, { signal: controller.signal, cache: 'no-store' });
         if (!res.ok) {
           const responseText = await res.text();
           let message = `El archivo de datos respondió con error ${res.status}.`;
@@ -141,7 +183,7 @@ export default function DashboardPage() {
       active = false;
       controller.abort();
     };
-  }, [datasetRetry]);
+  }, [datasetRetry, session]);
 
   // Los archivos pesados de detalle se descargan al abrir su pestaña.
   useEffect(() => {
@@ -152,7 +194,7 @@ export default function DashboardPage() {
         ? 'docentes'
         : 'asignaturas';
     if (
-      !dataset ||
+      !session || !dataset ||
       (tab !== 'asignaturas' && tab !== 'docentes' && !needsSubjectsForProgram) ||
       loadedDetails[detailTab]
     ) return;
@@ -164,7 +206,7 @@ export default function DashboardPage() {
       setDetailLoading(true);
       setDetailError('');
       try {
-        const response = await fetch(url, { signal: controller.signal, cache: 'force-cache' });
+        const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
         if (!response.ok) throw new Error(`El archivo respondió con error ${response.status}.`);
         const details = await response.json() as DatasetDetailResponse;
         if (!active) return;
@@ -191,14 +233,14 @@ export default function DashboardPage() {
       active = false;
       controller.abort();
     };
-  }, [dataset, tab, loadedDetails, detailRetry, filters.programa]);
+  }, [dataset, tab, loadedDetails, detailRetry, filters.programa, session]);
 
   const handleLogout = async () => {
-    // 1. Borra la sesión local (localStorage).
-    clearSession();
-    // 2. Cierra sesión en Firebase/Google de verdad, para que el listener
-    //    onAuthStateChanged del login NO recreé la sesión automáticamente
-    //    y se vuelva a pedir acceso con Google.
+    try {
+      await fetch('/api/auth/session', { method: 'DELETE', cache: 'no-store' });
+    } catch {
+      // Firebase is signed out below even if the session endpoint is unavailable.
+    }
     try {
       const [{ signOut }, { firebaseAuth }] = await Promise.all([
         import('firebase/auth'),
@@ -206,8 +248,7 @@ export default function DashboardPage() {
       ]);
       await signOut(firebaseAuth);
     } catch {
-      // Si falla el signOut de Firebase, igualmente borramos la sesión local
-      // y mandamos al login; el usuario podrá reintentar.
+      // Protected data endpoints still require a valid server session.
     }
     router.replace('/login');
   };

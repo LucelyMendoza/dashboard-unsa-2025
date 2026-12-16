@@ -9,6 +9,7 @@ initOpenNextCloudflareForDev({
 });
 
 const nextConfig: NextConfig = {
+  outputFileTracingRoot: process.cwd(),
   images: {
     unoptimized: true,
   },

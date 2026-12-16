@@ -1,6 +1,9 @@
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "dashboard-unsa-produccion",
+	"secrets": {
+		"required": ["SESSION_SECRET"]
+	},
 	"main": ".open-next/worker.js",
 	"compatibility_date": "2026-07-31",
 	"compatibility_flags": [
@@ -9,7 +12,8 @@
 	],
 	"assets": {
 		"directory": ".open-next/assets",
-		"binding": "ASSETS"
+		"binding": "ASSETS",
+		"run_worker_first": ["/data/*"]
 	},
 	"services": [
 		{

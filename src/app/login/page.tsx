@@ -4,8 +4,6 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { GraduationCap, LogIn } from 'lucide-react';
 import { GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from 'firebase/auth';
-import { getUserByEmail } from '@/lib/roles';
-import { setSession } from '@/lib/session';
 import { firebaseAuth } from '@/lib/firebase';
 
 export default function LoginPage() {
@@ -18,18 +16,29 @@ export default function LoginPage() {
   provider.setCustomParameters({ prompt: 'select_account' });
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(firebaseAuth, (user) => {
+    const unsubscribe = onAuthStateChanged(firebaseAuth, async (user) => {
       if (!user?.email) return;
-      const mapped = getUserByEmail(user.email);
-      if (!mapped) {
-        // Autenticado con Google pero sin rol asignado: lo sacamos para que
-        // no quede una sesión huérfana y mostramos el mensaje en el login.
-        setError('Tu correo autenticado no tiene un rol asignado en este panel.');
-        void signOut(firebaseAuth);
-        return;
+      setLoading(true);
+      try {
+        const token = await user.getIdToken();
+        const response = await fetch('/api/auth/session', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token },
+          cache: 'no-store',
+        });
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({})) as { error?: string };
+          setError(body.error ?? 'Tu correo no tiene acceso a este panel.');
+          await signOut(firebaseAuth);
+          return;
+        }
+        router.replace('/dashboard');
+      } catch {
+        setError('No se pudo validar tu acceso. Intenta nuevamente.');
+        await signOut(firebaseAuth);
+      } finally {
+        setLoading(false);
       }
-      setSession(mapped);
-      router.replace('/dashboard');
     });
 
     return unsubscribe;
@@ -40,19 +49,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const result = await signInWithPopup(firebaseAuth, provider);
-      const authEmail = result.user.email;
-      if (!authEmail) throw new Error('No se pudo obtener el correo autenticado.');
-
-      const user = getUserByEmail(authEmail);
-      if (!user) {
-        setError('Tu correo de Google no está habilitado para este panel.');
-        await signOut(firebaseAuth);
-        return;
-      }
-
-      setSession(user);
-      router.replace('/dashboard');
+      await signInWithPopup(firebaseAuth, provider);
     } catch (err) {
       const message =
         err instanceof Error && err.message ? err.message : 'No se pudo iniciar sesión con Google.';

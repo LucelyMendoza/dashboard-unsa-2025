@@ -109,9 +109,12 @@ try {
   }
   writeFileSync(
     temporaryModulePath,
-    `export const STATIC_DATASET_URL = '/data/${assetName}';\n` +
-      `export const STATIC_SUBJECTS_URL = '/data/${subjectsName}';\n` +
-      `export const STATIC_TEACHERS_URL = '/data/${teachersName}';\n`,
+    `export const STATIC_DATASET_ASSET = '/data/${assetName}';\n` +
+      `export const STATIC_SUBJECTS_ASSET = '/data/${subjectsName}';\n` +
+      `export const STATIC_TEACHERS_ASSET = '/data/${teachersName}';\n` +
+      `export const STATIC_DATASET_URL = STATIC_DATASET_ASSET.replace('/data/', '/api/dashboard-data/');\n` +
+      `export const STATIC_SUBJECTS_URL = STATIC_SUBJECTS_ASSET.replace('/data/', '/api/dashboard-data/');\n` +
+      `export const STATIC_TEACHERS_URL = STATIC_TEACHERS_ASSET.replace('/data/', '/api/dashboard-data/');\n`,
     'utf8'
   );
   renameSync(temporaryModulePath, modulePath);
