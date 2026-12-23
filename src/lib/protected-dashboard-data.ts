@@ -1,5 +1,7 @@
-import 'server-only';
+﻿import 'server-only';
 
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { AuthError, requireSession } from '@/lib/auth-verify';
 import { STATIC_DATASET_ASSET, STATIC_SUBJECTS_ASSET, STATIC_TEACHERS_ASSET } from '@/lib/generated-dataset';
@@ -105,6 +107,23 @@ function json(data: unknown, status = 200) {
   return Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
 }
 
+async function loadAsset(pathname: string, requestUrl: string, assets?: AppEnv['ASSETS']) {
+  if (process.env.NODE_ENV === 'development') {
+    const filePath = path.join(process.cwd(), 'public', pathname.replace(/^\/+/, ''));
+    return JSON.parse(await readFile(filePath, 'utf8')) as DashboardDataset & {
+      an?: string[]; ac?: string[]; dn?: string[];
+      sa?: DetailRow[]; dc?: DetailRow[];
+    };
+  }
+  if (!assets) throw new Error('Cloudflare Assets is unavailable.');
+  const response = await assets.fetch(new Request(new URL(pathname, requestUrl), { method: 'GET' }));
+  if (!response.ok) throw new Error(`Cloudflare Assets returned ${response.status}.`);
+  return await response.json() as DashboardDataset & {
+    an?: string[]; ac?: string[]; dn?: string[];
+    sa?: DetailRow[]; dc?: DetailRow[];
+  };
+}
+
 export async function getProtectedDashboardData(request: Request) {
   let user: Awaited<ReturnType<typeof requireSession>>;
   try {
@@ -121,15 +140,10 @@ export async function getProtectedDashboardData(request: Request) {
   if (!canReadAsset(path, user.role)) return json({ error: 'Tu rol no tiene permiso para consultar este conjunto de datos.' }, 403);
 
   try {
-    const { env } = getCloudflareContext();
-    const assets = (env as AppEnv).ASSETS;
-    if (!assets) return json({ error: 'No está disponible el almacenamiento de datos.' }, 503);
-    const response = await assets.fetch(new Request(new URL(path, request.url), { method: 'GET' }));
-    if (!response.ok) return json({ error: 'No se pudo cargar el conjunto de datos.' }, response.status);
-    const data = await response.json() as DashboardDataset & {
-      an?: string[]; ac?: string[]; dn?: string[];
-      sa?: DetailRow[]; dc?: DetailRow[];
-    };
+    const assets = process.env.NODE_ENV === 'development'
+      ? undefined
+      : (getCloudflareContext().env as AppEnv).ASSETS;
+    const data = await loadAsset(path, request.url, assets);
 
     if (path === STATIC_DATASET_ASSET) {
       const scoped = filterDashboard(data, user);
@@ -142,8 +156,7 @@ export async function getProtectedDashboardData(request: Request) {
 
     // The detail tables store faculty/school as indexes. Resolve them using the
     // same catalog in the protected summary asset before applying the role.
-    const summaryResponse = await assets.fetch(new Request(new URL(STATIC_DATASET_ASSET, request.url), { method: 'GET' }));
-    const summary = await summaryResponse.json() as DashboardDataset;
+    const summary = await loadAsset(STATIC_DATASET_ASSET, request.url, assets) as DashboardDataset;
     const allowed = filterDashboard(summary, user);
     return json(path === STATIC_SUBJECTS_ASSET
       ? filterSubjectDetail(data, summary, allowed, user)

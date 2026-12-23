@@ -1,15 +1,14 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useEffect, useRef, useState } from 'react';
 import { GraduationCap, LogIn } from 'lucide-react';
 import { GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from 'firebase/auth';
 import { firebaseAuth } from '@/lib/firebase';
 
 export default function LoginPage() {
-  const router = useRouter();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const validatingUser = useRef(false);
 
   const provider = new GoogleAuthProvider();
   // Fuerza la selección de cuenta para no reutilizar una sesión de Google equivocada.
@@ -17,7 +16,8 @@ export default function LoginPage() {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(firebaseAuth, async (user) => {
-      if (!user?.email) return;
+      if (!user?.email || validatingUser.current) return;
+      validatingUser.current = true;
       setLoading(true);
       try {
         const token = await user.getIdToken();
@@ -32,17 +32,20 @@ export default function LoginPage() {
           await signOut(firebaseAuth);
           return;
         }
-        router.replace('/dashboard');
+        // The session cookie is set by the response. Start a fresh document
+        // navigation so the dashboard reads that cookie on its first request.
+        window.location.replace('/dashboard');
       } catch {
         setError('No se pudo validar tu acceso. Intenta nuevamente.');
         await signOut(firebaseAuth);
       } finally {
-        setLoading(false);
+        validatingUser.current = false;
+        if (firebaseAuth.currentUser) setLoading(false);
       }
     });
 
     return unsubscribe;
-  }, [router]);
+  }, []);
 
   const handleGoogleLogin = async () => {
     setError('');
@@ -61,7 +64,6 @@ export default function LoginPage() {
       } else {
         setError('No se pudo iniciar sesión con Google. Intenta nuevamente.');
       }
-    } finally {
       setLoading(false);
     }
   };
