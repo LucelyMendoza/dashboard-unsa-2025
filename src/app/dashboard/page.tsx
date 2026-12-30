@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
@@ -62,6 +62,9 @@ const TABS: TabDef<DashboardTab>[] = [
   { key: 'cohortes', label: 'Cohortes' },
 ];
 
+const IDLE_WARNING_MS = 30 * 60 * 1000;
+const IDLE_GRACE_MS = 5 * 60 * 1000;
+
 export default function DashboardPage() {
   const router = useRouter();
   // Lazy init: lee la sesión una sola vez al montar (no requiere efecto).
@@ -80,6 +83,10 @@ export default function DashboardPage() {
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [subjectMetric, setSubjectMetric] = useState<'apr' | 'des' | 'ret' | 'abn'>('apr');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [idleWarningAt, setIdleWarningAt] = useState<number | null>(null);
+  const [idleSecondsLeft, setIdleSecondsLeft] = useState(IDLE_GRACE_MS / 1000);
+  const lastActivityAt = useRef(0);
+  const idleWarningAtRef = useRef<number | null>(null);
 
   // 1. Verificar sesión (guard). Sin sesión → login. Es navegación, no setState.
   useEffect(() => {
@@ -103,6 +110,24 @@ export default function DashboardPage() {
       })
       .catch(() => { if (active) router.replace('/login'); });
     return () => { active = false; };
+  }, [router]);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await fetch('/api/auth/session', { method: 'DELETE', cache: 'no-store' });
+    } catch {
+      // Firebase is signed out below even if the session endpoint is unavailable.
+    }
+    try {
+      const [{ signOut }, { firebaseAuth }] = await Promise.all([
+        import('firebase/auth'),
+        import('@/lib/firebase'),
+      ]);
+      await signOut(firebaseAuth);
+    } catch {
+      // Protected data endpoints still require a valid server session.
+    }
+    router.replace('/login');
   }, [router]);
 
   useEffect(() => {
@@ -139,6 +164,44 @@ export default function DashboardPage() {
     const timer = window.setInterval(() => { void renewSession(); }, 10 * 60 * 1000);
     return () => { active = false; window.clearInterval(timer); };
   }, [session, router]);
+
+  useEffect(() => {
+    if (!session) return;
+    lastActivityAt.current = Date.now();
+    let warningShown = false;
+    let warningAt: number | null = null;
+    const activityEvents: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
+    const recordActivity = () => {
+      if (warningShown) return;
+      lastActivityAt.current = Date.now();
+    };
+    activityEvents.forEach((eventName) => window.addEventListener(eventName, recordActivity, { passive: true }));
+
+    const timer = window.setInterval(() => {
+      const idleFor = Date.now() - lastActivityAt.current;
+      if (idleFor >= IDLE_WARNING_MS && !warningShown) {
+        warningShown = true;
+        warningAt = Date.now();
+        idleWarningAtRef.current = warningAt;
+        setIdleWarningAt(warningAt);
+      }
+      if (warningShown) {
+        if (idleWarningAtRef.current === null) {
+          warningShown = false;
+          warningAt = null;
+          lastActivityAt.current = Date.now();
+          return;
+        }
+        const remaining = Math.max(0, IDLE_GRACE_MS - (Date.now() - (warningAt ?? Date.now())));
+        setIdleSecondsLeft(Math.ceil(remaining / 1000));
+        if (warningAt && Date.now() - warningAt >= IDLE_GRACE_MS) void handleLogout();
+      }
+    }, 1000);
+    return () => {
+      activityEvents.forEach((eventName) => window.removeEventListener(eventName, recordActivity));
+      window.clearInterval(timer);
+    };
+  }, [handleLogout, session]);
 
   // El dataset precomputado se sirve como archivo estático desde Cloudflare.
   useEffect(() => {
@@ -235,22 +298,24 @@ export default function DashboardPage() {
     };
   }, [dataset, tab, loadedDetails, detailRetry, filters.programa, session]);
 
-  const handleLogout = async () => {
+  const extendSession = async () => {
     try {
-      await fetch('/api/auth/session', { method: 'DELETE', cache: 'no-store' });
+      const { firebaseAuth } = await import('@/lib/firebase');
+      const firebaseUser = firebaseAuth.currentUser;
+      if (!firebaseUser) throw new Error('La cuenta ya no está autenticada.');
+      const token = await firebaseUser.getIdToken(true);
+      const response = await fetch('/api/auth/session', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new Error('No se pudo extender la sesión.');
+      lastActivityAt.current = Date.now();
+      idleWarningAtRef.current = null;
+      setIdleWarningAt(null);
     } catch {
-      // Firebase is signed out below even if the session endpoint is unavailable.
+      await handleLogout();
     }
-    try {
-      const [{ signOut }, { firebaseAuth }] = await Promise.all([
-        import('firebase/auth'),
-        import('@/lib/firebase'),
-      ]);
-      await signOut(firebaseAuth);
-    } catch {
-      // Protected data endpoints still require a valid server session.
-    }
-    router.replace('/login');
   };
 
   const scope = session ? getRoleScope(session) : null;
@@ -528,6 +593,32 @@ export default function DashboardPage() {
             facultyScope={scope.facultad === 'ALL' ? undefined : scope.facultad}
             schoolScope={scope.escuela === 'ALL' ? undefined : scope.escuela}
           />
+        </div>
+      )}
+
+      {idleWarningAt !== null && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" role="presentation">
+          <section
+            className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="session-idle-title"
+            aria-describedby="session-idle-description"
+          >
+            <h2 id="session-idle-title" className="text-lg font-bold text-[var(--ink)]">¿Deseas extender tu sesión?</h2>
+            <p id="session-idle-description" className="mt-2 text-sm text-[var(--texto-sec)]">
+              Llevas 30 minutos sin actividad. La sesión se cerrará en {Math.floor(idleSecondsLeft / 60)}:{String(idleSecondsLeft % 60).padStart(2, '0')} si no la extiendes.
+            </p>
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={() => void extendSession()}
+                className="rounded-lg bg-[var(--granate)] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[var(--granate-oscuro)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--dorado-oscuro)]"
+              >
+                Extender sesión
+              </button>
+            </div>
+          </section>
         </div>
       )}
     </div>
