@@ -19,6 +19,7 @@ export const ROLE_MAP: Record<string, Omit<UserSession, 'email'>> = {
   // Administradores: ven todas las vistas de TODO el sistema.
   'lmendoza@unsa.edu.pe': { name: 'Administrador', role: 'ADMIN' },
   'rbellidod@unsa.edu.pe':  { name: 'Administrador', role: 'ADMIN' },
+  'vrosas@unsa.edu.pe':  { name: 'Administrador', role: 'ADMIN' },
   'esiug@unsa.edu.pe':    { name: 'Administrador', role: 'ADMIN' },
   'jleonq@unsa.edu.pe':   { name: 'Administrador', role: 'ADMIN' },
 
